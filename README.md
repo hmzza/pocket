@@ -53,6 +53,11 @@ database.
 - Nascon Stall can be enabled from Promotions; its POS orders are tagged and shown with red queue cards
 - Realtime incoming delivery and pickup notifications with browser sound controls
 - Branch-specific catalog, pricing, availability, and product ordering
+- Burgers retains the former Sliders category and its existing product links.
+  Zinger + Fries (Rs 350), Chicken Soup (Rs 150), and Hot Chocolate (Rs 150)
+  are available in POS and the public menu. Chicken Soup and Hot Chocolate are
+  in Winter Special, which is shown last. Product photos can be replaced through
+  Admin Products.
 - Golootlo Deals offers two shawarmas for Rs 550, three wraps for Rs 1,700, or
   one wrap and one chiller for Rs 1,000. Every item has an independent required
   flavour choice, including free items. Regular menu items can share the cart.

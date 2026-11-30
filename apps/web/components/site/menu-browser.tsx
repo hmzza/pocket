@@ -12,6 +12,7 @@ const WEBSITE_CATEGORY_ORDER = [
   "wraps",
   "slider",
   "sliders",
+  "burgers",
   "fries",
   "deals",
   "chillers",
@@ -21,7 +22,6 @@ const WEBSITE_CATEGORY_ORDER = [
 ];
 
 function getCategoryLabel(category: Category) {
-  if (category.slug === "slider" || category.slug === "sliders") return "Sliders";
   if (category.slug === "ice-cream-shakes") return "Ice Cream Shakes";
   if (category.slug === "soft-drinks") return "Soft Drinks";
   return category.name;
@@ -48,6 +48,9 @@ export function MenuBrowser({ products, categories, branchSlug }: { products: Pr
       .filter((category) => category.slug !== "make-it-a-meal")
       .slice()
       .sort((left, right) => {
+        if ((left.slug === "winter-special") !== (right.slug === "winter-special")) {
+          return left.slug === "winter-special" ? 1 : -1;
+        }
         const leftIndex = WEBSITE_CATEGORY_ORDER.indexOf(left.slug);
         const rightIndex = WEBSITE_CATEGORY_ORDER.indexOf(right.slug);
         const leftRank = leftIndex === -1 ? Number.MAX_SAFE_INTEGER : leftIndex;

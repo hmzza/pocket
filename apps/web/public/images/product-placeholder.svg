@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" fill="none">
+  <rect width="640" height="480" fill="#F6F3ED"/>
+  <g stroke="#A8A29A" stroke-linecap="round" stroke-linejoin="round" stroke-width="8">
+    <rect x="248" y="154" width="144" height="116" rx="14"/>
+    <circle cx="286" cy="190" r="12"/>
+    <path d="m256 250 43-42 31 28 23-20 31 34"/>
+  </g>
+  <text x="320" y="326" text-anchor="middle" font-family="Arial, sans-serif" font-size="24" fill="#78716C">Image coming soon</text>
+</svg>
