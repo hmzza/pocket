@@ -11,13 +11,16 @@ const POS_CATEGORY_PRIORITY = new Map([
   ["wraps", 2],
   ["fries", 3],
   ["slider", 4],
+  ["sliders", 4],
+  ["burgers", 4],
   ["deals", 5],
   ["golootlo-deals", 5.5],
   ["make-it-a-meal", 6],
   ["chillers", 7],
   ["ice-cream-shakes", 8],
   ["soft-drinks", 9],
-  ["add-ons", 10]
+  ["add-ons", 10],
+  ["winter-special", Number.MAX_SAFE_INTEGER]
 ]);
 
 export function isPosAuthError(error: unknown) {
