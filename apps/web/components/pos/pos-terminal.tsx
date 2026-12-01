@@ -439,6 +439,20 @@ export function PosTerminal() {
   const [splitView, setSplitView] = useState(false);
   const deferredSearch = useDeferredValue(search.trim().toLowerCase());
   const autoLoadedOrderRef = useRef("");
+  const beforeJazzcashDiscount = useRef<{ type: "PERCENTAGE" | "FIXED"; value: string } | null>(null);
+
+  function applyJazzcashDefaultDiscount() {
+    beforeJazzcashDiscount.current = { type: discountType, value: discountValue };
+    setDiscountType("PERCENTAGE");
+    setDiscountValue(String(jazzcashPromotion?.discountPercent ?? 10));
+  }
+
+  function restorePreviousDiscount() {
+    setDiscountType(beforeJazzcashDiscount.current?.type ?? "PERCENTAGE");
+    setDiscountValue(beforeJazzcashDiscount.current?.value ?? "0");
+    beforeJazzcashDiscount.current = null;
+  }
+
 
   async function loadCatalog(nextBranchId?: string) {
     const data = await fetchPosCatalog({
@@ -515,21 +529,17 @@ export function PosTerminal() {
   const subtotal = useMemo(() => ticket.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0), [ticket]);
   const promotionFreeQuantity = useMemo(() => ticket.reduce((sum, item) => sum + (item.promotionFreeQuantity ?? 0), 0), [ticket]);
   const promotionApplied = Boolean(promotion?.isActive && promotion?.available && promotionFreeQuantity > 0 && (serviceType === "INSHOP" || serviceType === "TAKEAWAY"));
-  const jazzcashApplied = serviceType === "JAZZCASH" && Boolean(jazzcashPromotion?.isActive || (orderCompleted && !editingOrderId && lastReceiptOrder?.promotionName === "JazzCash 10% Off"));
-  const automaticPromotionApplied = promotionApplied || jazzcashApplied;
-  const promotionDiscountAmount = jazzcashApplied
-    ? Math.round(Math.round(subtotal * 100) * 10 / 100) / 100
-    : promotionApplied ? promotionFreeQuantity * (promotion?.rewardUnitPrice ?? 0) : 0;
+  const promotionDiscountAmount = promotionApplied ? promotionFreeQuantity * (promotion?.rewardUnitPrice ?? 0) : 0;
   const manualDiscountAmount = useMemo(() => {
     if (discountType === "PERCENTAGE") {
-      return Math.min(subtotal, (subtotal * parseMoney(discountValue)) / 100);
+      return Math.min(subtotal, Math.round(Math.round(subtotal * 100) * parseMoney(discountValue) / 100) / 100);
     }
     if (discountType === "FIXED") {
-      return Math.min(subtotal, parseMoney(discountValue));
+      return Math.min(subtotal, Number(parseMoney(discountValue).toFixed(2)));
     }
     return 0;
   }, [discountType, discountValue, subtotal]);
-  const discountAmount = automaticPromotionApplied ? Math.min(subtotal, promotionDiscountAmount) : manualDiscountAmount;
+  const discountAmount = promotionApplied ? Math.min(subtotal, promotionDiscountAmount) : manualDiscountAmount;
   const deliveryFee = useMemo(() => {
     if (serviceType !== "DELIVERY") return 0;
     return deliveryConfig?.sectors.find((sector) => sector.name === deliveryDetails.sector)?.deliveryFee ?? 0;
@@ -546,11 +556,13 @@ export function PosTerminal() {
   useEffect(() => {
     if (!ready || ticketLocked) return;
     if (!jazzcashPromotion?.isActive && serviceType === "JAZZCASH") {
+      restorePreviousDiscount();
       setServiceType("");
     } else if (jazzcashPromotion?.isActive && !serviceType && !editingOrderId && !ticket.some((line) => line.requiredServiceType === "GOLOOTLO")) {
+      applyJazzcashDefaultDiscount();
       setServiceType("JAZZCASH");
     }
-  }, [ready, ticketLocked, jazzcashPromotion?.isActive, serviceType, editingOrderId, ticket]);
+  }, [ready, ticketLocked, jazzcashPromotion?.isActive, serviceType, editingOrderId, ticket, discountType, discountValue]);
 
   useEffect(() => {
     if (serviceType === "NASCON" && !nasconPromotion?.isActive) {
@@ -616,6 +628,10 @@ export function PosTerminal() {
     if (nextServiceType !== "GOLOOTLO" && ticket.some((line) => line.requiredServiceType === "GOLOOTLO" || products.find((product) => product.id === line.productId)?.requiredServiceType === "GOLOOTLO")) {
       setError("Remove the Golootlo deals before changing to another order type.");
       return;
+    }
+    if (nextServiceType !== serviceType) {
+      if (nextServiceType === "JAZZCASH") applyJazzcashDefaultDiscount();
+      else if (serviceType === "JAZZCASH") restorePreviousDiscount();
     }
     setServiceType(nextServiceType);
     if (nextServiceType === "DELIVERY") {
@@ -762,6 +778,7 @@ export function PosTerminal() {
   }
 
   function hydrateEditableOrder(order: PosEditableOrder, receiptOrder: PosReceiptOrder) {
+    beforeJazzcashDiscount.current = null;
     setTicket(mapEditableOrderToTicket(order));
     setCustomerName(order.customerName || "");
     setCustomerPhone(order.customerPhone || "");
@@ -885,8 +902,8 @@ export function PosTerminal() {
         paymentMethod,
         customerName: customerName.trim() || undefined,
         customerPhone: submittedCustomerPhone || undefined,
-        discountType: automaticPromotionApplied ? "FIXED" : discountType,
-        discountValue: automaticPromotionApplied ? promotionDiscountAmount : parseMoney(discountValue),
+        discountType: promotionApplied ? "FIXED" : discountType,
+        discountValue: promotionApplied ? promotionDiscountAmount : parseMoney(discountValue),
         placedAt: backdateEnabled ? buildIsoFromDateInput(orderDate) : undefined,
         items: ticket.map((item) =>
           item.type === "manual"
@@ -934,6 +951,7 @@ export function PosTerminal() {
   }
 
   function startNewOrder() {
+    beforeJazzcashDiscount.current = null;
     if (lastReceiptOrderId) {
       window.sessionStorage.removeItem(getPosReceiptCacheKey(lastReceiptOrderId));
     }
@@ -946,7 +964,7 @@ export function PosTerminal() {
     setDeliveryDetails({ sector: "", subsector: "", addressLine1: "", addressLine2: "", addressInstructions: "", orderInstructions: "" });
     setPaymentMethod("");
     setDiscountType("PERCENTAGE");
-    setDiscountValue("0");
+    setDiscountValue(jazzcashPromotion?.isActive ? String(jazzcashPromotion.discountPercent) : "0");
     setBackdateEnabled(false);
     setOrderDate(getLocalDateInputValue());
     setLastReceiptOrderId("");
@@ -1312,18 +1330,18 @@ export function PosTerminal() {
                   disabled={ticketLocked}
                 />
               ) : null}
-              {automaticPromotionApplied ? (
+              {promotionApplied ? (
                 <div className={cn("rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800", splitView && "px-2 py-1 text-[11px]")}>
-                  <p className="font-bold">{jazzcashApplied ? "JazzCash 10% Off" : promotion?.name} applied</p>
-                  <p className="mt-0.5">{jazzcashApplied ? "10% off every item" : `Loaded Fries free: ${promotionFreeQuantity}`} · Discount: {formatCurrency(promotionDiscountAmount)}</p>
+                  <p className="font-bold">{promotion?.name} applied</p>
+                  <p className="mt-0.5">Loaded Fries free: {promotionFreeQuantity} · Discount: {formatCurrency(promotionDiscountAmount)}</p>
                 </div>
               ) : (
                 <div className="grid gap-1.5 md:grid-cols-2">
-                  <select value={discountType} onChange={(event) => setDiscountType(event.target.value as "PERCENTAGE" | "FIXED")} className={splitView ? "h-7 rounded-md border border-slate-200 bg-white px-2 text-[11px]" : "h-8 rounded-md border border-slate-200 bg-white px-2.5 text-xs"} disabled={ticketLocked}>
+                  <select aria-label="Discount type" value={discountType} onChange={(event) => setDiscountType(event.target.value as "PERCENTAGE" | "FIXED")} className={splitView ? "h-7 rounded-md border border-slate-200 bg-white px-2 text-[11px]" : "h-8 rounded-md border border-slate-200 bg-white px-2.5 text-xs"} disabled={ticketLocked}>
                     <option value="PERCENTAGE">Percentage</option>
                     <option value="FIXED">Fixed amount</option>
                   </select>
-                  <Input className={splitView ? "h-7 text-[11px]" : "h-8 text-xs"} inputMode="decimal" value={discountValue} onChange={(event) => setDiscountValue(event.target.value)} placeholder="0" disabled={ticketLocked} />
+                  <Input aria-label="Discount value" className={splitView ? "h-7 text-[11px]" : "h-8 text-xs"} inputMode="decimal" value={discountValue} onChange={(event) => setDiscountValue(event.target.value)} placeholder="0" disabled={ticketLocked} />
                 </div>
               )}
               <div className="space-y-1.5">

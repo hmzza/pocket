@@ -8,7 +8,7 @@ export const JAZZCASH_PROMOTION_KEY = "promotion.jazzcash";
 export const JAZZCASH_PROMOTION_NAME = "JazzCash 10% Off";
 export const JAZZCASH_DISCOUNT_PERCENT = 10;
 
-export const jazzcashDiscount = (subtotal: number) => Math.round(Math.round(subtotal * 100) * JAZZCASH_DISCOUNT_PERCENT / 100) / 100;
+export const percentageDiscount = (subtotal: number, percent: number) => Math.round(Math.round(subtotal * 100) * percent / 100) / 100;
 
 export type JazzcashPromotion = {
   key: string;

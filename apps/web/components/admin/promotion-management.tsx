@@ -252,7 +252,7 @@ function JazzcashPromotionCard({ data, onDataChange }: { data: AdminJazzcashProm
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-red-700">Promotion</p>
             <h2 className="mt-1 text-2xl font-black text-pocket-navy">{data.promotion.name}</h2>
-            <p className="mt-2 text-sm text-pocket-navy/65">Automatically apply 10% off every JazzCash order. While active, JazzCash is first and selected by default for new POS tickets.</p>
+            <p className="mt-2 text-sm text-pocket-navy/65">JazzCash orders start with an editable 10% discount. Cashiers can change the percentage or fixed amount. While active, JazzCash is first and selected by default for new POS tickets.</p>
           </div>
         </div>
         <button type="button" onClick={() => void togglePromotion()} disabled={saving} className={`relative h-7 w-12 shrink-0 rounded-full transition ${data.promotion.isActive ? "bg-red-600" : "bg-pocket-navy/20"}`} aria-label={`${data.promotion.isActive ? "Deactivate" : "Activate"} ${data.promotion.name}`}>
@@ -261,7 +261,7 @@ function JazzcashPromotionCard({ data, onDataChange }: { data: AdminJazzcashProm
       </div>
       <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <PromotionDetail label="Status" value={data.promotion.isActive ? "Active" : "Inactive"} />
-        <PromotionDetail label="Automatic discount" value="10% of the bill" />
+        <PromotionDetail label="Default discount" value="10%, editable in POS" />
         <PromotionDetail label="Payment choices" value="Cash / Easypaisa / JazzCash" />
         <PromotionDetail label="Tracked orders" value="JazzCash promotion orders" />
       </div>
