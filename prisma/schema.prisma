@@ -56,6 +56,7 @@ enum ServiceType {
   INSHOP
   FOODPANDA
   GOLOOTLO
+  JAZZCASH
   NASCON
 }
 

@@ -16,7 +16,7 @@ import { applyOrderInventory, calculateCompatibleBatchOutputQuantity, recordInve
 import { CANONICAL_MEAL_PRODUCT_SLUG, MEAL_BASE_PRICE, MEAL_CATEGORY_SLUG, THELA_FRIES_SLUG, syncMealPairingOptions } from "../lib/meal-options.js";
 import { getAccessibleBranchesForUser, readRequestedBranchId, resolveBranchContext } from "../lib/branch-context.js";
 import { PERMISSION_DEFINITIONS, requireAdminRoutePermission } from "../lib/permissions.js";
-import { readIndependencePromotion, readNasconPromotion, readNasconPromotionStats, readPromotionStats, saveIndependencePromotion, saveNasconPromotion } from "../lib/promotions.js";
+import { readJazzcashPromotion, readJazzcashPromotionStats, saveJazzcashPromotion, readIndependencePromotion, readNasconPromotion, readNasconPromotionStats, readPromotionStats, saveIndependencePromotion, saveNasconPromotion } from "../lib/promotions.js";
 import { dispatchDeliveryOrder } from "../lib/delivery.js";
 import { loadInvestorReport } from "../lib/investor-report-data.js";
 import { renderInvestorReport } from "../lib/investor-report-pdf.js";
@@ -59,7 +59,7 @@ const dashboardQueryBaseSchema = z.object({
   start: z.string().datetime().optional(),
   end: z.string().datetime().optional(),
   monthKey: z.string().regex(/^\d{4}-\d{2}$/).optional(),
-  segment: z.enum(["all", "inshop", "foodpanda", "golootlo", "delivery"]).default("all")
+  segment: z.enum(["all", "inshop", "foodpanda", "golootlo", "jazzcash", "delivery"]).default("all")
 });
 
 const dashboardQuerySchema = dashboardQueryBaseSchema.superRefine((value, context) => {
@@ -1114,7 +1114,8 @@ async function recalculateIngredientAverageCost(branchInventoryId: string) {
   return averageCost;
 }
 
-function buildAdminSegmentWhere(segment: "all" | "inshop" | "dine_in" | "takeaway" | "foodpanda" | "golootlo" | "delivery"): Prisma.OrderWhereInput {
+function buildAdminSegmentWhere(segment: "all" | "inshop" | "dine_in" | "takeaway" | "foodpanda" | "golootlo" | "jazzcash" | "delivery"): Prisma.OrderWhereInput {
+  if (segment === "jazzcash") return { serviceType: ServiceType.JAZZCASH };
   if (segment === "golootlo") return { serviceType: ServiceType.GOLOOTLO };
 
   if (segment === "foodpanda") {
@@ -1153,6 +1154,7 @@ function getServiceBreakdown(value: ServiceType | string) {
     return { key: "DINE_IN", label: "Dine-in" };
   }
 
+  if (value === ServiceType.JAZZCASH) return { key: "JAZZCASH", label: "JazzCash" };
   if (value === ServiceType.GOLOOTLO) return { key: "GOLOOTLO", label: "Golootlo" };
 
   if (value === ServiceType.FOODPANDA) {
@@ -6231,7 +6233,7 @@ router.get("/order-audit", async (req, res, next) => {
       preset: z.enum(["today", "yesterday", "tomorrow", "7d", "30d", "month", "year", "custom"]).default("today"),
       start: z.string().datetime().optional(),
       end: z.string().datetime().optional(),
-      segment: z.enum(["all", "inshop", "dine_in", "takeaway", "foodpanda", "golootlo", "delivery"]).default("all"),
+      segment: z.enum(["all", "inshop", "dine_in", "takeaway", "foodpanda", "golootlo", "jazzcash", "delivery"]).default("all"),
       payment: z.enum(["CASH", "EASYPAISA", "JAZZCASH", "FOODPANDA_PAYOUT", "GOLOOTLO"]).optional(),
       scope: z.enum(["all", "active", "deleted"]).default("all")
     }).superRefine((value, context) => {
@@ -6303,7 +6305,9 @@ router.get("/order-audit", async (req, res, next) => {
         if (query.status && order.status !== query.status) return false;
         if (query.payment && order.paymentMethod !== query.payment) return false;
         if (query.segment !== "all") {
-          const matchesSegment = query.segment === "golootlo"
+          const matchesSegment = query.segment === "jazzcash"
+            ? order.serviceType === ServiceType.JAZZCASH
+            : query.segment === "golootlo"
             ? order.serviceType === ServiceType.GOLOOTLO
             : query.segment === "foodpanda"
             ? order.serviceType === ServiceType.FOODPANDA
@@ -6384,7 +6388,7 @@ router.get("/orders", async (req, res, next) => {
         preset: z.enum(["today", "7d", "30d", "month", "year", "custom"]).default("today"),
         start: z.string().datetime().optional(),
         end: z.string().datetime().optional(),
-        segment: z.enum(["all", "inshop", "foodpanda", "golootlo", "delivery"]).default("all")
+        segment: z.enum(["all", "inshop", "foodpanda", "golootlo", "jazzcash", "delivery"]).default("all")
       })
       .superRefine((value, context) => {
         if (value.preset === "custom" && (!value.start || !value.end)) {
@@ -8611,6 +8615,45 @@ router.patch("/promotions/nascon-stall", async (req, res, next) => {
     await saveNasconPromotion(prisma, payload.isActive);
     const promotion = await readNasconPromotion(prisma);
     await writeAuditLog({ actorId: req.user!.id, action: "promotion.nascon_stall_update", entityType: "setting", entityId: promotion.key, payload: { ...payload, branchId: branchContext.branchId } });
+    return res.json({ promotion });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get("/promotions/jazzcash", async (req, res, next) => {
+  try {
+    const branchContext = await resolveBranchContext(req);
+    const promotion = await readJazzcashPromotion(prisma);
+    const query = z.object({
+      preset: z.enum(["all", "today", "custom"]).default("all"),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+    }).superRefine((value, context) => {
+      if (value.preset === "custom" && !value.date) {
+        context.addIssue({ code: z.ZodIssueCode.custom, message: "Custom statistics require one business day.", path: ["date"] });
+      }
+    }).parse(req.query);
+    const periodRange = query.preset === "all"
+      ? { preset: "all", label: "All time" }
+      : query.preset === "custom"
+        ? { ...businessDayRange(query.date!), preset: "custom", label: `${formatPakistanDate(businessDayRange(query.date!).start, { dateStyle: "medium" })} business day` }
+        : buildDashboardRange({ preset: "today", segment: "all" });
+    const allTime = readJazzcashPromotionStats(prisma, branchContext.branchId, { preset: "all", label: "All time" });
+    const period = query.preset === "all" ? allTime : readJazzcashPromotionStats(prisma, branchContext.branchId, periodRange);
+    const [resolvedAllTime, resolvedPeriod] = await Promise.all([allTime, period]);
+    return res.json({ promotion, stats: { allTime: resolvedAllTime, period: resolvedPeriod } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.patch("/promotions/jazzcash", async (req, res, next) => {
+  try {
+    const branchContext = await resolveBranchContext(req);
+    const payload = z.object({ isActive: z.boolean() }).parse(req.body);
+    await saveJazzcashPromotion(prisma, payload.isActive);
+    const promotion = await readJazzcashPromotion(prisma);
+    await writeAuditLog({ actorId: req.user!.id, action: "promotion.jazzcash_update", entityType: "setting", entityId: promotion.key, payload: { ...payload, branchId: branchContext.branchId } });
     return res.json({ promotion });
   } catch (error) {
     return next(error);

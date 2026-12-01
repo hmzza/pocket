@@ -174,7 +174,7 @@ function formatServiceType(value: unknown) {
     DINE_IN: "Dine-in",
     TAKEAWAY: "Takeaway",
     DELIVERY: "Delivery",
-    FOODPANDA: "Foodpanda", GOLOOTLO: "Golootlo",
+    FOODPANDA: "Foodpanda", JAZZCASH: "JazzCash", GOLOOTLO: "Golootlo",
     NASCON: "Nascon"
   };
   return labels[String(value)] ?? String(value ?? "None").replaceAll("_", " ");

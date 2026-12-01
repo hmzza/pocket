@@ -24,7 +24,7 @@ import {
 } from "../lib/meal-options.js";
 import { resolveBranchContext } from "../lib/branch-context.js";
 import { requirePermission } from "../lib/permissions.js";
-import { INDEPENDENCE_PROMOTION_NAME, NASCON_PROMOTION_NAME, readIndependencePromotion, readNasconPromotion } from "../lib/promotions.js";
+import { JAZZCASH_PROMOTION_NAME, jazzcashDiscount, readJazzcashPromotion, INDEPENDENCE_PROMOTION_NAME, NASCON_PROMOTION_NAME, readIndependencePromotion, readNasconPromotion } from "../lib/promotions.js";
 import { DELIVERY_CITY, findActiveDeliverySector, findDeliverySector, getDeliveryConfigSnapshot, isDeliverySubsector } from "../lib/delivery-config.js";
 import { publishDeliveryOrderEvent } from "../lib/delivery-events.js";
 import {
@@ -154,7 +154,7 @@ const deliveryDetailsSchema = z.object({
 export const checkoutSchema = z
   .object({
     branchId: z.string().cuid().optional(),
-    serviceType: z.enum(["INSHOP", "TAKEAWAY", "FOODPANDA", "GOLOOTLO", "DELIVERY", "NASCON"]),
+    serviceType: z.enum(["INSHOP", "TAKEAWAY", "FOODPANDA", "GOLOOTLO", "JAZZCASH", "DELIVERY", "NASCON"]),
     paymentMethod: z.enum(["CASH", "CARD", "EASYPAISA", "JAZZCASH", "FOODPANDA_PAYOUT", "GOLOOTLO", "CASH_ON_DELIVERY"]),
     customerName: z.string().max(80).optional(),
     customerPhone: z.string().max(20).optional(),
@@ -350,12 +350,16 @@ export async function buildPosOrderPayload(payload: ResolvedCheckoutPayload) {
   const boxOfSix = await syncBoxOfSixOptions(prisma);
   await Promise.all([syncMealPairingOptions(prisma), syncDealOptions(prisma), syncGolootloOptions(prisma)]);
   const requestedProductIds = getProductIds(payload.items);
-  const [promotion, nasconPromotion] = await Promise.all([
+  const [promotion, nasconPromotion, jazzcashPromotion] = await Promise.all([
     readIndependencePromotion(prisma, payload.branchId),
-    readNasconPromotion(prisma)
+    readNasconPromotion(prisma),
+    readJazzcashPromotion(prisma)
   ]);
   if (payload.serviceType === "NASCON" && !nasconPromotion.isActive) {
     throw Object.assign(new Error("Nascon Stall is not active."), { statusCode: 400 });
+  }
+  if (payload.serviceType === "JAZZCASH" && !jazzcashPromotion.isActive) {
+    throw Object.assign(new Error("The JazzCash promotion is not active. Choose another order type."), { statusCode: 400 });
   }
   const productIds = [...new Set([
     ...requestedProductIds,
@@ -636,13 +640,18 @@ export async function buildPosOrderPayload(payload: ResolvedCheckoutPayload) {
   const subtotal = Number(
     normalizedItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0).toFixed(2)
   );
+  if (payload.serviceType === "JAZZCASH") {
+    appliedPromotionName = JAZZCASH_PROMOTION_NAME;
+    promotionDiscountAmount = jazzcashDiscount(subtotal);
+  }
   const manualDiscountAmount =
     payload.discountType === "PERCENTAGE"
       ? Number(((subtotal * payload.discountValue) / 100).toFixed(2))
       : payload.discountType === "FIXED"
         ? Number(payload.discountValue.toFixed(2))
         : 0;
-  const safeDiscountAmount = appliedPromotionName === INDEPENDENCE_PROMOTION_NAME
+  const automaticDiscount = appliedPromotionName === INDEPENDENCE_PROMOTION_NAME || appliedPromotionName === JAZZCASH_PROMOTION_NAME;
+  const safeDiscountAmount = automaticDiscount
     ? Math.min(subtotal, promotionDiscountAmount)
     : Math.min(subtotal, manualDiscountAmount);
   const totalAmount = Number(Math.max(0, subtotal - safeDiscountAmount).toFixed(2));
@@ -654,7 +663,7 @@ export async function buildPosOrderPayload(payload: ResolvedCheckoutPayload) {
     subtotal,
     discountAmount: safeDiscountAmount,
     promotionName: appliedPromotionName,
-    promotionDiscountAmount: appliedPromotionName === INDEPENDENCE_PROMOTION_NAME ? safeDiscountAmount : 0,
+    promotionDiscountAmount: automaticDiscount ? safeDiscountAmount : 0,
     totalAmount,
     paidAmount: totalAmount,
     changeDueAmount: 0
@@ -755,9 +764,10 @@ router.get("/catalog", async (req, res, next) => {
     const branchId = branchContext.branchId;
     const boxOfSix = await syncBoxOfSixOptions(prisma);
     await Promise.all([syncMealPairingOptions(prisma), syncDealOptions(prisma), syncGolootloOptions(prisma)]);
-    const [promotion, nasconPromotion] = await Promise.all([
+    const [promotion, nasconPromotion, jazzcashPromotion] = await Promise.all([
       readIndependencePromotion(prisma, branchId),
-      readNasconPromotion(prisma)
+      readNasconPromotion(prisma),
+      readJazzcashPromotion(prisma)
     ]);
 
     const where: Prisma.ProductWhereInput = {
@@ -819,7 +829,7 @@ router.get("/catalog", async (req, res, next) => {
     );
 
     res.setHeader("Cache-Control", "no-store");
-    return res.json({ branches, branchId, categories, products: posProducts, promotion, nasconPromotion });
+    return res.json({ branches, branchId, categories, products: posProducts, promotion, nasconPromotion, jazzcashPromotion });
   } catch (error) {
     return next(error);
   }
@@ -828,11 +838,12 @@ router.get("/catalog", async (req, res, next) => {
 router.get("/promotion", async (req, res, next) => {
   try {
     const branchContext = await resolveBranchContext(req);
-    const [promotion, nasconPromotion] = await Promise.all([
+    const [promotion, nasconPromotion, jazzcashPromotion] = await Promise.all([
       readIndependencePromotion(prisma, branchContext.branchId),
-      readNasconPromotion(prisma)
+      readNasconPromotion(prisma),
+      readJazzcashPromotion(prisma)
     ]);
-    return res.json({ promotion, nasconPromotion });
+    return res.json({ promotion, nasconPromotion, jazzcashPromotion });
   } catch (error) {
     return next(error);
   }
@@ -992,8 +1003,8 @@ router.post("/checkout", async (req, res, next) => {
             taxAmount: 0,
             deliveryFee: deliverySector ? Number(deliverySector.deliveryFee) : 0,
             discountAmount: orderPayload.discountAmount,
-            manualDiscountType: orderPayload.promotionName === INDEPENDENCE_PROMOTION_NAME ? null : (payload.discountType === "NONE" ? null : (payload.discountType as DiscountType)),
-            manualDiscountValue: orderPayload.promotionName === INDEPENDENCE_PROMOTION_NAME ? null : (payload.discountType === "NONE" ? null : payload.discountValue),
+            manualDiscountType: [INDEPENDENCE_PROMOTION_NAME, JAZZCASH_PROMOTION_NAME].includes(orderPayload.promotionName ?? "") ? null : (payload.discountType === "NONE" ? null : (payload.discountType as DiscountType)),
+            manualDiscountValue: [INDEPENDENCE_PROMOTION_NAME, JAZZCASH_PROMOTION_NAME].includes(orderPayload.promotionName ?? "") ? null : (payload.discountType === "NONE" ? null : payload.discountValue),
             promotionName: orderPayload.promotionName,
             promotionDiscountAmount: orderPayload.promotionDiscountAmount,
             cashReceivedAmount: delivery ? null : orderPayload.paidAmount,
@@ -1193,8 +1204,8 @@ router.patch("/orders/:orderId", async (req, res, next) => {
           taxAmount: 0,
           deliveryFee: deliverySector ? Number(deliverySector.deliveryFee) : 0,
           discountAmount: orderPayload.discountAmount,
-          manualDiscountType: orderPayload.promotionName === INDEPENDENCE_PROMOTION_NAME ? null : (payload.discountType === "NONE" ? null : (payload.discountType as DiscountType)),
-          manualDiscountValue: orderPayload.promotionName === INDEPENDENCE_PROMOTION_NAME ? null : (payload.discountType === "NONE" ? null : payload.discountValue),
+          manualDiscountType: [INDEPENDENCE_PROMOTION_NAME, JAZZCASH_PROMOTION_NAME].includes(orderPayload.promotionName ?? "") ? null : (payload.discountType === "NONE" ? null : (payload.discountType as DiscountType)),
+          manualDiscountValue: [INDEPENDENCE_PROMOTION_NAME, JAZZCASH_PROMOTION_NAME].includes(orderPayload.promotionName ?? "") ? null : (payload.discountType === "NONE" ? null : payload.discountValue),
           promotionName: orderPayload.promotionName,
           promotionDiscountAmount: orderPayload.promotionDiscountAmount,
           cashReceivedAmount: delivery ? null : orderPayload.paidAmount,

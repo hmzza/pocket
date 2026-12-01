@@ -4,6 +4,35 @@ import { getBusinessDateKey, formatPakistanDate } from "./business-day.js";
 export const INDEPENDENCE_PROMOTION_KEY = "promotion.independence-day";
 export const INDEPENDENCE_PROMOTION_NAME = "Independence Day Offer";
 export const INDEPENDENCE_PROMOTION_THRESHOLD = 3;
+export const JAZZCASH_PROMOTION_KEY = "promotion.jazzcash";
+export const JAZZCASH_PROMOTION_NAME = "JazzCash 10% Off";
+export const JAZZCASH_DISCOUNT_PERCENT = 10;
+
+export const jazzcashDiscount = (subtotal: number) => Math.round(Math.round(subtotal * 100) * JAZZCASH_DISCOUNT_PERCENT / 100) / 100;
+
+export type JazzcashPromotion = {
+  key: string;
+  name: string;
+  isActive: boolean;
+  serviceType: "JAZZCASH";
+  discountPercent: number;
+};
+
+export async function readJazzcashPromotion(client: Pick<PrismaClient, "setting">): Promise<JazzcashPromotion> {
+  const setting = await client.setting.findUnique({ where: { key: JAZZCASH_PROMOTION_KEY } });
+  const value = setting?.value as PromotionSettingValue | null;
+  return { key: JAZZCASH_PROMOTION_KEY, name: JAZZCASH_PROMOTION_NAME, isActive: value?.isActive === true, serviceType: "JAZZCASH", discountPercent: JAZZCASH_DISCOUNT_PERCENT };
+}
+
+export async function saveJazzcashPromotion(client: Pick<PrismaClient, "setting">, isActive: boolean) {
+  await saveServicePromotion(client, JAZZCASH_PROMOTION_KEY, isActive);
+}
+
+export async function readJazzcashPromotionStats(client: PromotionStatsClient, branchId: string, range: PromotionStatsRange): Promise<PromotionStats> {
+  // Stored order tags retain historical/backdated statistics after the toggle is off.
+  return readPromotionStatsFor(client, branchId, range, JAZZCASH_PROMOTION_KEY, JAZZCASH_PROMOTION_NAME, false);
+}
+
 export const NASCON_PROMOTION_KEY = "promotion.nascon-stall";
 export const NASCON_PROMOTION_NAME = "Nascon Stall";
 
@@ -123,7 +152,11 @@ export async function readNasconPromotion(client: Pick<PrismaClient, "setting">)
 }
 
 export async function saveNasconPromotion(client: Pick<PrismaClient, "setting">, isActive: boolean) {
-  const current = await client.setting.findUnique({ where: { key: NASCON_PROMOTION_KEY } });
+  await saveServicePromotion(client, NASCON_PROMOTION_KEY, isActive);
+}
+
+async function saveServicePromotion(client: Pick<PrismaClient, "setting">, key: string, isActive: boolean) {
+  const current = await client.setting.findUnique({ where: { key } });
   const value = current?.value && typeof current.value === "object" && !Array.isArray(current.value)
     ? current.value as PromotionSettingValue
     : {};
@@ -133,9 +166,9 @@ export async function saveNasconPromotion(client: Pick<PrismaClient, "setting">,
   if (!isActive && openPeriod) openPeriod.end = new Date().toISOString();
 
   await client.setting.upsert({
-    where: { key: NASCON_PROMOTION_KEY },
+    where: { key },
     update: { value: { isActive, activePeriods: periods } },
-    create: { key: NASCON_PROMOTION_KEY, value: { isActive, activePeriods: periods } }
+    create: { key, value: { isActive, activePeriods: periods } }
   });
 }
 
@@ -187,6 +220,7 @@ async function readPromotionStatsFor(
     branchId,
     channel: "POS" as const,
     status: { not: "CANCELLED" as const },
+    ...(promotionKey === JAZZCASH_PROMOTION_KEY ? { paymentStatus: { notIn: ["REFUNDED" as const, "FAILED" as const] } } : {}),
     ...dateWhere
   };
   const [totalOrders, promotionOrders] = await Promise.all([

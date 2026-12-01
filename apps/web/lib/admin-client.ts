@@ -1,6 +1,7 @@
 "use client";
 
 import type {
+  AdminJazzcashPromotionData, JazzcashPromotion,
   AdminCustomer,
   AdminExpenseData,
   AdminFixedExpenseData,
@@ -768,6 +769,22 @@ export async function fetchAdminNasconPromotion(params?: { preset?: string; date
 
 export async function updateAdminNasconPromotion(isActive: boolean) {
   const data = await adminFetch<{ promotion: NasconPromotion }>("/api/admin/promotions/nascon-stall", {
+    method: "PATCH",
+    body: JSON.stringify({ isActive })
+  });
+  return data.promotion;
+}
+
+export async function fetchAdminJazzcashPromotion(params?: { preset?: string; date?: string }) {
+  const query = new URLSearchParams();
+  if (params?.preset) query.set("preset", params.preset);
+  if (params?.date) query.set("date", params.date);
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  return adminFetch<AdminJazzcashPromotionData>(`/api/admin/promotions/jazzcash${suffix}`);
+}
+
+export async function updateAdminJazzcashPromotion(isActive: boolean) {
+  const data = await adminFetch<{ promotion: JazzcashPromotion }>("/api/admin/promotions/jazzcash", {
     method: "PATCH",
     body: JSON.stringify({ isActive })
   });

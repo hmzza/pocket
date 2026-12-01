@@ -14,7 +14,7 @@ import { formatAddOnNames, formatBundleSummary, formatItemDetailLines, hasDealSe
 const segments: Array<{ value: AdminOrderSegment; label: string }> = [
   { value: "all", label: "All" },
   { value: "inshop", label: "Dine-in / Takeaway" },
-  { value: "foodpanda", label: "Foodpanda Orders" }, { value: "golootlo", label: "Golootlo Orders" },
+  { value: "foodpanda", label: "Foodpanda Orders" }, { value: "jazzcash", label: "JazzCash orders" }, { value: "golootlo", label: "Golootlo Orders" },
   { value: "delivery", label: "Delivery Orders" }
 ];
 
@@ -48,6 +48,7 @@ function formatServiceType(value: string) {
   if (["INSHOP", "DINE_IN"].includes(value)) return "Dine-in";
   if (value === "TAKEAWAY") return "Takeaway";
   if (value === "FOODPANDA") return "Foodpanda";
+  if (value === "JAZZCASH") return "JazzCash";
   if (value === "GOLOOTLO") return "Golootlo";
   if (value === "NASCON") return "Nascon";
   if (value === "DELIVERY") return "Delivery";

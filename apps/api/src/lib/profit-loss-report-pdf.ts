@@ -9,7 +9,7 @@ const amount = (value: number) => {
   return value < 0 ? `(${formatted})` : formatted;
 };
 const clean = (value: string) => value.replace(/[\u0000-\u001f]/g, " ").replace(/[\u2010-\u2015]/g, "-");
-const serviceNames: Record<string, string> = { DELIVERY: "Direct delivery", TAKEAWAY: "Takeaway / pickup", DINE_IN: "Dine-in", INSHOP: "Inshop", FOODPANDA: "Foodpanda", GOLOOTLO: "Golootlo", NASCON: "Nascon stall" };
+const serviceNames: Record<string, string> = { DELIVERY: "Direct delivery", TAKEAWAY: "Takeaway / pickup", DINE_IN: "Dine-in", INSHOP: "Inshop", FOODPANDA: "Foodpanda", JAZZCASH: "JazzCash", GOLOOTLO: "Golootlo", NASCON: "Nascon stall" };
 type Row = { cells: string[]; kind?: "section" | "total" | "result" };
 
 export async function renderProfitLossReport(data: ProfitLossReport): Promise<Buffer> {

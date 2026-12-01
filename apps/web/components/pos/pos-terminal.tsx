@@ -12,7 +12,7 @@ import { PosOrderQueue } from "@/components/pos/order-queue";
 import { PosToolbar } from "@/components/pos/pos-toolbar";
 import { DesktopPrinterSettings } from "@/components/pos/desktop-printer-settings";
 import { createPosOrder, fetchPosCatalog, fetchPosDeliveryConfig, fetchPosOrderByNumber, fetchPosPromotion, fetchPosSession, getPosReceiptCacheKey, isPosAuthError, lookupPosCustomer, recordPosReceiptEvent, updatePosOrder } from "@/lib/pos-client";
-import type { AddOnGroup, DeliveryConfig, NasconPromotion, PosCatalogProduct, PosCustomerLookup, PosEditableOrder, PosPromotion, PosReceiptOrder } from "@/lib/types";
+import type { AddOnGroup, DeliveryConfig, JazzcashPromotion, NasconPromotion, PosCatalogProduct, PosCustomerLookup, PosEditableOrder, PosPromotion, PosReceiptOrder } from "@/lib/types";
 import { cn, formatCompactCurrency, formatCurrency, getCurrentBusinessDateKey } from "@/lib/utils";
 import { formatAddOnNames, formatBundleSummary, formatItemDetailLines } from "@/lib/item-detail-display";
 import { BOX_OF_SIX_SIZE, isBoxOfSixGroup, isBoxOfSixProduct } from "@/lib/box-of-six";
@@ -36,7 +36,7 @@ type TicketLine = {
 type ProductSelection = { groupId: string; optionIds: string[]; optionQuantities?: Record<string, number> };
 
 type PaymentOptionValue = "CASH" | "EASYPAISA" | "JAZZCASH" | "FOODPANDA_PAYOUT" | "GOLOOTLO" | "CASH_ON_DELIVERY" | "PAY_AT_COUNTER";
-type ServiceTypeValue = "INSHOP" | "TAKEAWAY" | "FOODPANDA" | "GOLOOTLO" | "DELIVERY" | "NASCON";
+type ServiceTypeValue = "INSHOP" | "TAKEAWAY" | "FOODPANDA" | "GOLOOTLO" | "JAZZCASH" | "DELIVERY" | "NASCON";
 type ServiceTypeSelection = ServiceTypeValue | "";
 
 const basePaymentOptions = [
@@ -179,7 +179,7 @@ function getPaymentOptions(serviceType: ServiceTypeSelection) {
 function formatServiceType(value: string) {
   const map: Record<string, string> = {
     INSHOP: "Dine-in",
-    FOODPANDA: "Foodpanda", GOLOOTLO: "Golootlo",
+    FOODPANDA: "Foodpanda", JAZZCASH: "JazzCash", GOLOOTLO: "Golootlo",
     TAKEAWAY: "Takeaway",
     DINE_IN: "Dine-in",
     DELIVERY: "Delivery",
@@ -391,6 +391,7 @@ export function PosTerminal() {
   const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
   const [products, setProducts] = useState<PosCatalogProduct[]>([]);
   const [promotion, setPromotion] = useState<PosPromotion | null>(null);
+  const [jazzcashPromotion, setJazzcashPromotion] = useState<JazzcashPromotion | null>(null);
   const [nasconPromotion, setNasconPromotion] = useState<NasconPromotion | null>(null);
   const [deliveryConfig, setDeliveryConfig] = useState<DeliveryConfig | null>(null);
   const [sessionUser, setSessionUser] = useState<Awaited<ReturnType<typeof fetchPosSession>>["user"] | null>(null);
@@ -448,6 +449,7 @@ export function PosTerminal() {
     setProducts(data.products);
     setPromotion(data.promotion ?? null);
     setNasconPromotion(data.nasconPromotion ?? null);
+    setJazzcashPromotion(data.jazzcashPromotion ?? null);
     const nextDeliveryConfig = await fetchPosDeliveryConfig();
     setDeliveryConfig(nextDeliveryConfig);
     if (!branchId || nextBranchId) {
@@ -513,7 +515,11 @@ export function PosTerminal() {
   const subtotal = useMemo(() => ticket.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0), [ticket]);
   const promotionFreeQuantity = useMemo(() => ticket.reduce((sum, item) => sum + (item.promotionFreeQuantity ?? 0), 0), [ticket]);
   const promotionApplied = Boolean(promotion?.isActive && promotion?.available && promotionFreeQuantity > 0 && (serviceType === "INSHOP" || serviceType === "TAKEAWAY"));
-  const promotionDiscountAmount = promotionApplied ? promotionFreeQuantity * (promotion?.rewardUnitPrice ?? 0) : 0;
+  const jazzcashApplied = serviceType === "JAZZCASH" && Boolean(jazzcashPromotion?.isActive || (orderCompleted && !editingOrderId && lastReceiptOrder?.promotionName === "JazzCash 10% Off"));
+  const automaticPromotionApplied = promotionApplied || jazzcashApplied;
+  const promotionDiscountAmount = jazzcashApplied
+    ? Math.round(Math.round(subtotal * 100) * 10 / 100) / 100
+    : promotionApplied ? promotionFreeQuantity * (promotion?.rewardUnitPrice ?? 0) : 0;
   const manualDiscountAmount = useMemo(() => {
     if (discountType === "PERCENTAGE") {
       return Math.min(subtotal, (subtotal * parseMoney(discountValue)) / 100);
@@ -523,7 +529,7 @@ export function PosTerminal() {
     }
     return 0;
   }, [discountType, discountValue, subtotal]);
-  const discountAmount = promotionApplied ? Math.min(subtotal, promotionDiscountAmount) : manualDiscountAmount;
+  const discountAmount = automaticPromotionApplied ? Math.min(subtotal, promotionDiscountAmount) : manualDiscountAmount;
   const deliveryFee = useMemo(() => {
     if (serviceType !== "DELIVERY") return 0;
     return deliveryConfig?.sectors.find((sector) => sector.name === deliveryDetails.sector)?.deliveryFee ?? 0;
@@ -538,6 +544,15 @@ export function PosTerminal() {
   }, [ticket, promotion, serviceType, products]);
 
   useEffect(() => {
+    if (!ready || ticketLocked) return;
+    if (!jazzcashPromotion?.isActive && serviceType === "JAZZCASH") {
+      setServiceType("");
+    } else if (jazzcashPromotion?.isActive && !serviceType && !editingOrderId && !ticket.some((line) => line.requiredServiceType === "GOLOOTLO")) {
+      setServiceType("JAZZCASH");
+    }
+  }, [ready, ticketLocked, jazzcashPromotion?.isActive, serviceType, editingOrderId, ticket]);
+
+  useEffect(() => {
     if (serviceType === "NASCON" && !nasconPromotion?.isActive) {
       setServiceType("");
       setPaymentMethod("");
@@ -550,6 +565,7 @@ export function PosTerminal() {
       void fetchPosPromotion().then((data) => {
         setPromotion(data.promotion);
         setNasconPromotion(data.nasconPromotion);
+        setJazzcashPromotion(data.jazzcashPromotion ?? null);
       }).catch(() => null);
     }, 15000);
     return () => window.clearInterval(interval);
@@ -821,7 +837,7 @@ export function PosTerminal() {
     const submittedFoodpandaOrderNumber = foodpandaOrderNumber.trim();
 
     if (!serviceType) {
-      setError("Pick Dine-in, Takeaway, Foodpanda, Golootlo, Nascon, or Delivery before finishing the order.");
+      setError("Pick JazzCash, Dine-in, Takeaway, Foodpanda, Golootlo, Nascon, or Delivery before finishing the order.");
       setSubmitting(false);
       return;
     }
@@ -869,8 +885,8 @@ export function PosTerminal() {
         paymentMethod,
         customerName: customerName.trim() || undefined,
         customerPhone: submittedCustomerPhone || undefined,
-        discountType: promotionApplied ? "FIXED" : discountType,
-        discountValue: promotionApplied ? promotionDiscountAmount : parseMoney(discountValue),
+        discountType: automaticPromotionApplied ? "FIXED" : discountType,
+        discountValue: automaticPromotionApplied ? promotionDiscountAmount : parseMoney(discountValue),
         placedAt: backdateEnabled ? buildIsoFromDateInput(orderDate) : undefined,
         items: ticket.map((item) =>
           item.type === "manual"
@@ -924,7 +940,7 @@ export function PosTerminal() {
     setTicket([]);
     setCustomerName("");
     setCustomerPhone("");
-    setServiceType("");
+    setServiceType(jazzcashPromotion?.isActive ? "JAZZCASH" : "");
     setFoodpandaOrderNumber("");
     setDeliveryDialogOpen(false);
     setDeliveryDetails({ sector: "", subsector: "", addressLine1: "", addressLine2: "", addressInstructions: "", orderInstructions: "" });
@@ -1231,7 +1247,7 @@ export function PosTerminal() {
                 <div className="space-y-1.5">
                   <p className="text-[0.6rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Order type</p>
                   <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1">
-                    {[...serviceTypes, ...(nasconPromotion?.isActive ? [{ value: "NASCON" as const, label: "Nascon", icon: Building2 }] : [])].map((entry) => {
+                    {[...(jazzcashPromotion?.isActive ? [{ value: "JAZZCASH" as const, label: "JazzCash", logo: basePaymentOptions[2].logo }] : []), ...serviceTypes, ...(nasconPromotion?.isActive ? [{ value: "NASCON" as const, label: "Nascon", icon: Building2 }] : [])].map((entry) => {
                       const selected = serviceType === entry.value;
                       return (
                         <button
@@ -1247,11 +1263,11 @@ export function PosTerminal() {
                           aria-label={entry.label}
                           title={entry.label}
                         >
-                          {"icon" in entry ? (
+                          {"icon" in entry && entry.icon ? (
                             <entry.icon className="h-6 w-6 text-slate-800" aria-hidden="true" />
-                          ) : (
+                          ) : "logo" in entry && entry.logo ? (
                             <Image src={entry.logo} alt={entry.label} width={28} height={28} className="h-7 w-7 object-contain" />
-                          )}
+                          ) : null}
                         </button>
                       );
                     })}
@@ -1296,10 +1312,10 @@ export function PosTerminal() {
                   disabled={ticketLocked}
                 />
               ) : null}
-              {promotionApplied ? (
+              {automaticPromotionApplied ? (
                 <div className={cn("rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800", splitView && "px-2 py-1 text-[11px]")}>
-                  <p className="font-bold">{promotion?.name} applied</p>
-                  <p className="mt-0.5">Loaded Fries free: {promotionFreeQuantity} · Discount: {formatCurrency(promotionDiscountAmount)}</p>
+                  <p className="font-bold">{jazzcashApplied ? "JazzCash 10% Off" : promotion?.name} applied</p>
+                  <p className="mt-0.5">{jazzcashApplied ? "10% off every item" : `Loaded Fries free: ${promotionFreeQuantity}`} · Discount: {formatCurrency(promotionDiscountAmount)}</p>
                 </div>
               ) : (
                 <div className="grid gap-1.5 md:grid-cols-2">
