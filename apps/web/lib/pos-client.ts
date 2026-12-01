@@ -1,6 +1,6 @@
 "use client";
 
-import type { AdminOrder, Branch, DeliveryConfig, DeliveryRider, NasconPromotion, PosBranch, PosCatalogProduct, PosCustomerLookup, PosEditableOrder, PosPromotion, PosReceiptOrder } from "@/lib/types";
+import type { JazzcashPromotion, AdminOrder, Branch, DeliveryConfig, DeliveryRider, NasconPromotion, PosBranch, PosCatalogProduct, PosCustomerLookup, PosEditableOrder, PosPromotion, PosReceiptOrder } from "@/lib/types";
 import { getSelectedBranchId } from "@/lib/branch-selection";
 import { resolvePocketImagePath } from "@/lib/image-paths";
 
@@ -100,7 +100,7 @@ export async function fetchPosCatalog(params?: { branchId?: string; categoryId?:
   if (params?.categoryId) query.set("categoryId", params.categoryId);
   if (params?.search) query.set("search", params.search);
   const suffix = query.toString() ? `?${query.toString()}` : "";
-  const data = await posFetch<{ branches: any[]; categories: any[]; products: any[]; branchId?: string; promotion: PosPromotion; nasconPromotion: NasconPromotion }>(`/api/pos/catalog${suffix}`, {
+  const data = await posFetch<{ branches: any[]; categories: any[]; products: any[]; branchId?: string; promotion: PosPromotion; nasconPromotion: NasconPromotion; jazzcashPromotion: JazzcashPromotion }>(`/api/pos/catalog${suffix}`, {
     cache: "no-store"
   });
 
@@ -121,6 +121,7 @@ export async function fetchPosCatalog(params?: { branchId?: string; categoryId?:
     branchId: data.branchId,
     promotion: data.promotion,
     nasconPromotion: data.nasconPromotion,
+    jazzcashPromotion: data.jazzcashPromotion,
     branches: data.branches.map(
       (branch): PosBranch => ({
         id: branch.id,
@@ -304,7 +305,7 @@ export async function recordPosReceiptEvent(orderId: string, copy: "all" | "cust
 }
 
 export async function fetchPosPromotion() {
-  const data = await posFetch<{ promotion: PosPromotion; nasconPromotion: NasconPromotion }>("/api/pos/promotion");
+  const data = await posFetch<{ promotion: PosPromotion; nasconPromotion: NasconPromotion; jazzcashPromotion: JazzcashPromotion }>("/api/pos/promotion");
   return data;
 }
 

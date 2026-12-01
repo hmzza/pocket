@@ -50,6 +50,16 @@ database.
   payment status, and payment-method capture
 - Delivery rider assignment and WhatsApp dispatch
 - Pickup orders enter the queue as takeaway orders and show their requested pickup time
+- JazzCash 10% Off can be toggled in Promotions. While active, JazzCash is the
+  first and default order type for new POS tickets. Payment choices remain Cash,
+  Easypaisa and JazzCash. The API applies exactly 10% to the full item subtotal,
+  rounded to the nearest paisa, instead of stacking a manual bill discount.
+  Create/edit flows record the promotion name and discount; disabled promotions
+  reject JazzCash order types. Existing completed receipts keep their saved offer.
+  Promotions shows branch-scoped all-time/today/business-day performance, payment
+  totals and trends. Overview, analytics, orders, audit and PDFs label JazzCash
+  separately from its payment method. Cancelled/refunded/failed JazzCash offer
+  orders are excluded from promotion statistics; toggling off retains history.
 - Nascon Stall can be enabled from Promotions; its POS orders are tagged and shown with red queue cards
 - Realtime incoming delivery and pickup notifications with browser sound controls
 - Branch-specific catalog, pricing, availability, and product ordering

@@ -25,7 +25,7 @@ function formatPaymentMethod(value: string) {
 function formatServiceType(value: string) {
   const map: Record<string, string> = {
     INSHOP: "Dine-in",
-    FOODPANDA: "Foodpanda", GOLOOTLO: "Golootlo",
+    FOODPANDA: "Foodpanda", JAZZCASH: "JazzCash", GOLOOTLO: "Golootlo",
     TAKEAWAY: "Takeaway",
     DINE_IN: "Dine-in",
     DELIVERY: "Delivery",

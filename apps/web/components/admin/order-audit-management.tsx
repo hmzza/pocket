@@ -14,7 +14,7 @@ const segments: Array<{ value: AdminOrderSegment; label: string }> = [
   { value: "dine_in", label: "Dine-in" },
   { value: "takeaway", label: "Takeaway" },
   { value: "delivery", label: "Delivery" },
-  { value: "foodpanda", label: "Foodpanda" }, { value: "golootlo", label: "Golootlo" }
+  { value: "foodpanda", label: "Foodpanda" }, { value: "jazzcash", label: "JazzCash orders" }, { value: "golootlo", label: "Golootlo" }
 ];
 
 const presets: Array<{ value: AdminRangePreset; label: string }> = [
@@ -38,6 +38,7 @@ function formatService(value: string) {
   if (["INSHOP", "DINE_IN"].includes(value)) return "Dine-in";
   if (value === "TAKEAWAY") return "Takeaway";
   if (value === "FOODPANDA") return "Foodpanda";
+  if (value === "JAZZCASH") return "JazzCash";
   if (value === "GOLOOTLO") return "Golootlo";
   if (value === "DELIVERY") return "Delivery";
   return value.replaceAll("_", " ");

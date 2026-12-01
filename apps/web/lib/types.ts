@@ -125,7 +125,7 @@ export type TrackedOrder = {
 };
 
 export type AdminRangePreset = "today" | "yesterday" | "tomorrow" | "7d" | "30d" | "month" | "year" | "custom";
-export type AdminOrderSegment = "all" | "inshop" | "dine_in" | "takeaway" | "foodpanda" | "golootlo" | "delivery";
+export type AdminOrderSegment = "all" | "inshop" | "dine_in" | "takeaway" | "foodpanda" | "golootlo" | "jazzcash" | "delivery";
 
 export type DashboardData = {
   range: {
@@ -1061,6 +1061,19 @@ export type PosPromotion = {
   appliesTo: string[];
   available: boolean;
   unavailableReason?: string;
+};
+
+export type JazzcashPromotion = {
+  key: string;
+  name: string;
+  isActive: boolean;
+  serviceType: "JAZZCASH";
+  discountPercent: number;
+};
+
+export type AdminJazzcashPromotionData = {
+  promotion: JazzcashPromotion;
+  stats: { allTime: PromotionStats; period: PromotionStats };
 };
 
 export type NasconPromotion = {
