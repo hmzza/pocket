@@ -52,8 +52,11 @@ database.
 - Pickup orders enter the queue as takeaway orders and show their requested pickup time
 - JazzCash 10% Off can be toggled in Promotions. While active, JazzCash is the
   first and default order type for new POS tickets. Payment choices remain Cash,
-  Easypaisa and JazzCash. The API applies exactly 10% to the full item subtotal,
-  rounded to the nearest paisa, instead of stacking a manual bill discount.
+  Easypaisa and JazzCash. The normal discount fields start at 10% and remain
+  editable: cashiers can change the percentage, choose a fixed amount, or enter
+  zero. The API defaults to 10% only when no discount is supplied, rounds to the
+  nearest paisa, and records the chosen amount once. Reopening retains the saved
+  type/value; statistics use the actual discount, including overrides.
   Create/edit flows record the promotion name and discount; disabled promotions
   reject JazzCash order types. Existing completed receipts keep their saved offer.
   Promotions shows branch-scoped all-time/today/business-day performance, payment

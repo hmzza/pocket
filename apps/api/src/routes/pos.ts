@@ -24,7 +24,7 @@ import {
 } from "../lib/meal-options.js";
 import { resolveBranchContext } from "../lib/branch-context.js";
 import { requirePermission } from "../lib/permissions.js";
-import { JAZZCASH_PROMOTION_NAME, jazzcashDiscount, readJazzcashPromotion, INDEPENDENCE_PROMOTION_NAME, NASCON_PROMOTION_NAME, readIndependencePromotion, readNasconPromotion } from "../lib/promotions.js";
+import { JAZZCASH_PROMOTION_NAME, JAZZCASH_DISCOUNT_PERCENT, percentageDiscount, readJazzcashPromotion, INDEPENDENCE_PROMOTION_NAME, NASCON_PROMOTION_NAME, readIndependencePromotion, readNasconPromotion } from "../lib/promotions.js";
 import { DELIVERY_CITY, findActiveDeliverySector, findDeliverySector, getDeliveryConfigSnapshot, isDeliverySubsector } from "../lib/delivery-config.js";
 import { publishDeliveryOrderEvent } from "../lib/delivery-events.js";
 import {
@@ -161,10 +161,15 @@ export const checkoutSchema = z
     foodpandaOrderNumber: z.string().max(40).optional(),
     delivery: deliveryDetailsSchema.optional(),
     placedAt: z.string().datetime().optional(),
-    discountType: z.enum(["NONE", "PERCENTAGE", "FIXED"]).default("NONE"),
-    discountValue: z.number().min(0).max(100_000).default(0),
+    discountType: z.enum(["NONE", "PERCENTAGE", "FIXED"]).optional(),
+    discountValue: z.number().min(0).max(100_000).optional(),
     items: z.array(cartItemSchema).min(1)
   })
+  .transform((value) => ({
+    ...value,
+    discountType: value.discountType ?? (value.serviceType === "JAZZCASH" ? "PERCENTAGE" as const : "NONE" as const),
+    discountValue: value.discountValue ?? (value.serviceType === "JAZZCASH" && (!value.discountType || value.discountType === "PERCENTAGE") ? JAZZCASH_DISCOUNT_PERCENT : 0)
+  }))
   .superRefine((value, ctx) => {
     try { validateGolootloPayment(value.serviceType, value.paymentMethod); }
     catch (error) { ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["paymentMethod"], message: (error as Error).message }); }
@@ -265,8 +270,8 @@ function formatEditablePosOrder(order: any) {
     paymentMethod: order.paymentMethod,
     expectedPickupAt: order.expectedPickupAt ?? null,
     pickupInstructions: order.serviceType === ServiceType.TAKEAWAY && order.channel === OrderChannel.ONLINE ? order.deliveryInstructions ?? null : null,
-    discountType: order.coupon?.type ?? order.manualDiscountType ?? "NONE",
-    discountValue: Number(order.coupon?.value ?? order.manualDiscountValue ?? 0),
+    discountType: order.coupon?.type ?? order.manualDiscountType ?? (order.serviceType === "JAZZCASH" && order.promotionName === JAZZCASH_PROMOTION_NAME && Number(order.discountAmount) > 0 ? "FIXED" : "NONE"),
+    discountValue: Number(order.coupon?.value ?? order.manualDiscountValue ?? (order.serviceType === "JAZZCASH" && order.promotionName === JAZZCASH_PROMOTION_NAME ? order.discountAmount : 0)),
     promotionName: order.promotionName ?? null,
     promotionDiscountAmount: order.promotionDiscountAmount == null ? null : Number(order.promotionDiscountAmount),
     foodpandaOrderNumber: order.foodpandaOrderNumber ?? "",
@@ -642,15 +647,14 @@ export async function buildPosOrderPayload(payload: ResolvedCheckoutPayload) {
   );
   if (payload.serviceType === "JAZZCASH") {
     appliedPromotionName = JAZZCASH_PROMOTION_NAME;
-    promotionDiscountAmount = jazzcashDiscount(subtotal);
   }
   const manualDiscountAmount =
     payload.discountType === "PERCENTAGE"
-      ? Number(((subtotal * payload.discountValue) / 100).toFixed(2))
+      ? percentageDiscount(subtotal, payload.discountValue)
       : payload.discountType === "FIXED"
         ? Number(payload.discountValue.toFixed(2))
         : 0;
-  const automaticDiscount = appliedPromotionName === INDEPENDENCE_PROMOTION_NAME || appliedPromotionName === JAZZCASH_PROMOTION_NAME;
+  const automaticDiscount = appliedPromotionName === INDEPENDENCE_PROMOTION_NAME;
   const safeDiscountAmount = automaticDiscount
     ? Math.min(subtotal, promotionDiscountAmount)
     : Math.min(subtotal, manualDiscountAmount);
@@ -663,7 +667,7 @@ export async function buildPosOrderPayload(payload: ResolvedCheckoutPayload) {
     subtotal,
     discountAmount: safeDiscountAmount,
     promotionName: appliedPromotionName,
-    promotionDiscountAmount: automaticDiscount ? safeDiscountAmount : 0,
+    promotionDiscountAmount: automaticDiscount || appliedPromotionName === JAZZCASH_PROMOTION_NAME ? safeDiscountAmount : 0,
     totalAmount,
     paidAmount: totalAmount,
     changeDueAmount: 0
@@ -1003,8 +1007,8 @@ router.post("/checkout", async (req, res, next) => {
             taxAmount: 0,
             deliveryFee: deliverySector ? Number(deliverySector.deliveryFee) : 0,
             discountAmount: orderPayload.discountAmount,
-            manualDiscountType: [INDEPENDENCE_PROMOTION_NAME, JAZZCASH_PROMOTION_NAME].includes(orderPayload.promotionName ?? "") ? null : (payload.discountType === "NONE" ? null : (payload.discountType as DiscountType)),
-            manualDiscountValue: [INDEPENDENCE_PROMOTION_NAME, JAZZCASH_PROMOTION_NAME].includes(orderPayload.promotionName ?? "") ? null : (payload.discountType === "NONE" ? null : payload.discountValue),
+            manualDiscountType: orderPayload.promotionName === INDEPENDENCE_PROMOTION_NAME ? null : (payload.discountType === "NONE" ? null : (payload.discountType as DiscountType)),
+            manualDiscountValue: orderPayload.promotionName === INDEPENDENCE_PROMOTION_NAME ? null : (payload.discountType === "NONE" ? null : payload.discountValue),
             promotionName: orderPayload.promotionName,
             promotionDiscountAmount: orderPayload.promotionDiscountAmount,
             cashReceivedAmount: delivery ? null : orderPayload.paidAmount,
@@ -1204,8 +1208,8 @@ router.patch("/orders/:orderId", async (req, res, next) => {
           taxAmount: 0,
           deliveryFee: deliverySector ? Number(deliverySector.deliveryFee) : 0,
           discountAmount: orderPayload.discountAmount,
-          manualDiscountType: [INDEPENDENCE_PROMOTION_NAME, JAZZCASH_PROMOTION_NAME].includes(orderPayload.promotionName ?? "") ? null : (payload.discountType === "NONE" ? null : (payload.discountType as DiscountType)),
-          manualDiscountValue: [INDEPENDENCE_PROMOTION_NAME, JAZZCASH_PROMOTION_NAME].includes(orderPayload.promotionName ?? "") ? null : (payload.discountType === "NONE" ? null : payload.discountValue),
+          manualDiscountType: orderPayload.promotionName === INDEPENDENCE_PROMOTION_NAME ? null : (payload.discountType === "NONE" ? null : (payload.discountType as DiscountType)),
+          manualDiscountValue: orderPayload.promotionName === INDEPENDENCE_PROMOTION_NAME ? null : (payload.discountType === "NONE" ? null : payload.discountValue),
           promotionName: orderPayload.promotionName,
           promotionDiscountAmount: orderPayload.promotionDiscountAmount,
           cashReceivedAmount: delivery ? null : orderPayload.paidAmount,
